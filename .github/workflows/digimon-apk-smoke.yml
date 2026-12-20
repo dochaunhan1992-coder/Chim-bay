@@ -1,0 +1,36 @@
+name: Digimon Android smoke build
+on:
+  push:
+    branches: [digimon-dmo-stats-test]
+    paths: ['.github/workflows/digimon-apk-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build minimal Android smoke APK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p smoke/assets
+          echo 'Android build smoke test only - not the game' > smoke/assets/status.txt
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.arena.smoketest"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:label="Arena Build Test"/></manifest>' > smoke/AndroidManifest.xml
+          "$BT/aapt2" link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest smoke/AndroidManifest.xml -A smoke/assets -o smoke/unsigned.apk
+          "$BT/zipalign" -f 4 smoke/unsigned.apk smoke/aligned.apk
+          keytool -genkeypair -keystore smoke/debug.jks -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=Smoke Test'
+          "$BT/apksigner" sign --ks smoke/debug.jks --ks-pass pass:android --out smoke/arena-build-test.apk smoke/aligned.apk
+          "$BT/apksigner" verify smoke/arena-build-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arena-build-test
+          path: smoke/arena-build-test.apk
+          retention-days: 3
